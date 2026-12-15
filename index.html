@@ -6,25 +6,24 @@
   <title>ESP32-S3 Пульт</title>
   <script>
     document.write('<scr' + 'ipt src="https://telegram.org' + '/js/telegram-web-app.js"></scr' + 'ipt>');
+    document.write('<scr' + 'ipt src="https://unpkg.com' + '/mqtt/dist/mqtt.min.js"></scr' + 'ipt>');
   </script>
   <link rel="stylesheet" href="style.css">
 </head>
 <body>
   <div class="card">
     <h1>ESP32-S3 RGB</h1>
-    <p class="subtitle">Удалённый пульт через Telegram</p>
+    <p class="subtitle">Живой пульт (MQTT в реальном времени)</p>
 
     <div class="control-group">
       <label for="colorPicker">Цвет</label>
-      <input type="color" id="colorPicker" value="#ff0000">
+      <input type="color" id="colorPicker" value="#ff0000" oninput="scheduleUpdate()">
     </div>
 
     <div class="control-group">
       <label for="brightness">Яркость: <span id="brightVal">30</span>%</label>
-      <input type="range" id="brightness" min="0" max="100" value="30" oninput="updateBrightnessLabel()">
+      <input type="range" id="brightness" min="0" max="100" value="30" oninput="updateBrightnessLabel(); scheduleUpdate()">
     </div>
-
-    <button class="btn blue full" style="margin-bottom: 14px;" onclick="sendCustomColor()">Применить цвет и яркость</button>
 
     <div class="buttons">
       <button class="btn red" onclick="quickSet('#ff0000', 30)">Красный</button>
@@ -33,7 +32,7 @@
       <button class="btn off" onclick="quickSet('#000000', 0)">Выключить</button>
     </div>
 
-    <p id="status">Выберите параметры и нажмите кнопку</p>
+    <p id="status">Подключение к брокеру...</p>
   </div>
 
   <script>
@@ -43,20 +42,48 @@
       tg.expand();
     }
 
+    // Придумайте свою уникальную строку и впишите такую же в main.cpp!
+    const MQTT_TOPIC = 'esp32/vad56_home_9070/rgb';
+    const BROKER_URL = 'wss://broker.emqx' + '.io:8084/mqtt';
+
+    const client = mqtt.connect(BROKER_URL, {
+      clientId: 'tg_miniapp_' + Math.random().toString(16).substr(2, 6)
+    });
+
+    client.on('connect', () => {
+      document.getElementById('status').innerText = '🟢 Подключено! Можно управлять';
+    });
+
+    client.on('error', () => {
+      document.getElementById('status').innerText = '🔴 Ошибка подключения к MQTT';
+    });
+
+    let sendTimer = null;
+
     function updateBrightnessLabel() {
       document.getElementById('brightVal').innerText = document.getElementById('brightness').value;
     }
 
+    function scheduleUpdate() {
+      clearTimeout(sendTimer);
+      sendTimer = setTimeout(sendColor, 80); // Плавная отправка раз в 80 мс
+    }
+
     function quickSet(hex, bright) {
+      if (tg && tg.HapticFeedback) {
+        tg.HapticFeedback.impactOccurred('light');
+      }
       if (hex !== '#000000') {
         document.getElementById('colorPicker').value = hex;
       }
       document.getElementById('brightness').value = bright;
       updateBrightnessLabel();
-      sendCustomColor();
+      sendColor();
     }
 
-    function sendCustomColor() {
+    function sendColor() {
+      if (!client.connected) return;
+
       const hex = document.getElementById('colorPicker').value;
       const bright = parseInt(document.getElementById('brightness').value) / 100;
 
@@ -65,12 +92,8 @@
       const b = Math.round(parseInt(hex.substr(5, 2), 16) * bright);
 
       const cmd = `rgb:${r},${g},${b}`;
-
-      if (tg && tg.sendData) {
-        tg.sendData(cmd);
-      } else {
-        document.getElementById('status').innerText = 'Откройте пульт через кнопку в клавиатуре бота!';
-      }
+      client.publish(MQTT_TOPIC, cmd);
+      document.getElementById('status').innerText = `RGB(${r}, ${g}, ${b})`;
     }
   </script>
 </body>
