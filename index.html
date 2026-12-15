@@ -4,45 +4,36 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=no">
   <title>ESP32-S3 Пульт</title>
-  <script src="https://telegram.org"></script>
+  <script>
+    document.write('<scr' + 'ipt src="https://telegram.org' + '/js/telegram-web-app.js"></scr' + 'ipt>');
+  </script>
   <link rel="stylesheet" href="style.css">
 </head>
 <body>
   <div class="card">
-    <div class="header">
-      <h1>ESP32-S3 RGB</h1>
-      <button class="icon-btn" onclick="toggleSettings()" title="Настройки">⚙️</button>
-    </div>
+    <h1>ESP32-S3 RGB</h1>
     <p class="subtitle">Удалённый пульт через Telegram</p>
 
-    <!-- Блок настроек (показывается при первом запуске или по нажатию шестерёнки) -->
-    <div id="settingsPanel" class="settings hidden">
-      <input type="password" id="tokenInput" placeholder="Токен бота от @BotFather">
-      <input type="text" id="chatIdInput" placeholder="Ваш Chat ID (цифрами)">
-      <button class="btn blue full" onclick="saveSettings()">Сохранить на устройстве</button>
+    <div class="control-group">
+      <label for="colorPicker">Цвет</label>
+      <input type="color" id="colorPicker" value="#ff0000">
     </div>
 
-    <!-- Основной пульт -->
-    <div id="controlPanel">
-      <div class="control-group">
-        <label for="colorPicker">Цвет</label>
-        <input type="color" id="colorPicker" value="#ff0000" oninput="scheduleUpdate()">
-      </div>
-
-      <div class="control-group">
-        <label for="brightness">Яркость: <span id="brightVal">30</span>%</label>
-        <input type="range" id="brightness" min="0" max="100" value="30" oninput="updateBrightnessLabel(); scheduleUpdate()">
-      </div>
-
-      <div class="buttons">
-        <button class="btn red" onclick="quickSet('#ff0000', 30)">Красный</button>
-        <button class="btn green" onclick="quickSet('#00ff00', 30)">Зелёный</button>
-        <button class="btn blue" onclick="quickSet('#0000ff', 30)">Синий</button>
-        <button class="btn off" onclick="quickSet('#000000', 0)">Выключить</button>
-      </div>
+    <div class="control-group">
+      <label for="brightness">Яркость: <span id="brightVal">30</span>%</label>
+      <input type="range" id="brightness" min="0" max="100" value="30" oninput="updateBrightnessLabel()">
     </div>
 
-    <p id="status">Статус: готов</p>
+    <button class="btn blue full" style="margin-bottom: 14px;" onclick="sendCustomColor()">Применить цвет и яркость</button>
+
+    <div class="buttons">
+      <button class="btn red" onclick="quickSet('#ff0000', 30)">Красный</button>
+      <button class="btn green" onclick="quickSet('#00ff00', 30)">Зелёный</button>
+      <button class="btn blue" onclick="quickSet('#0000ff', 30)">Синий</button>
+      <button class="btn off" onclick="quickSet('#000000', 0)">Выключить</button>
+    </div>
+
+    <p id="status">Выберите параметры и нажмите кнопку</p>
   </div>
 
   <script>
@@ -52,64 +43,20 @@
       tg.expand();
     }
 
-    let sendTimer = null;
-
-    window.onload = () => {
-      const token = localStorage.getItem('tg_bot_token');
-      const chatId = localStorage.getItem('tg_chat_id');
-
-      if (!token || !chatId) {
-        document.getElementById('settingsPanel').classList.remove('hidden');
-        document.getElementById('status').innerText = 'Введите токен и Chat ID в настройках';
-      } else {
-        document.getElementById('tokenInput').value = token;
-        document.getElementById('chatIdInput').value = chatId;
-      }
-    };
-
-    function toggleSettings() {
-      document.getElementById('settingsPanel').classList.toggle('hidden');
-    }
-
-    function saveSettings() {
-      const token = document.getElementById('tokenInput').value.trim();
-      const chatId = document.getElementById('chatIdInput').value.trim();
-      if (!token || !chatId) {
-        alert('Заполните оба поля!');
-        return;
-      }
-      localStorage.setItem('tg_bot_token', token);
-      localStorage.setItem('tg_chat_id', chatId);
-      document.getElementById('settingsPanel').classList.add('hidden');
-      document.getElementById('status').innerText = 'Настройки сохранены!';
-    }
-
     function updateBrightnessLabel() {
       document.getElementById('brightVal').innerText = document.getElementById('brightness').value;
     }
 
-    function scheduleUpdate() {
-      clearTimeout(sendTimer);
-      sendTimer = setTimeout(sendColor, 250);
-    }
-
     function quickSet(hex, bright) {
-      if (tg && tg.HapticFeedback) {
-        tg.HapticFeedback.impactOccurred('light');
-      }
       if (hex !== '#000000') {
         document.getElementById('colorPicker').value = hex;
       }
       document.getElementById('brightness').value = bright;
       updateBrightnessLabel();
-      sendColor();
+      sendCustomColor();
     }
 
-    function sendColor() {
-      const token = localStorage.getItem('tg_bot_token');
-      const chatId = localStorage.getItem('tg_chat_id');
-      if (!token || !chatId) return;
-
+    function sendCustomColor() {
       const hex = document.getElementById('colorPicker').value;
       const bright = parseInt(document.getElementById('brightness').value) / 100;
 
@@ -118,28 +65,12 @@
       const b = Math.round(parseInt(hex.substr(5, 2), 16) * bright);
 
       const cmd = `rgb:${r},${g},${b}`;
-      document.getElementById('status').innerText = 'Отправка...';
 
-      fetch(`https://telegram.org{token}/sendMessage`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          chat_id: chatId,
-          text: cmd,
-          disable_notification: true
-        })
-      })
-      .then(res => res.json())
-      .then(data => {
-        if (data.ok) {
-          document.getElementById('status').innerText = `Применено: RGB(${r}, ${g}, ${b})`;
-        } else {
-          document.getElementById('status').innerText = 'Ошибка Telegram API: ' + data.description;
-        }
-      })
-      .catch(() => {
-        document.getElementById('status').innerText = 'Ошибка сети';
-      });
+      if (tg && tg.sendData) {
+        tg.sendData(cmd);
+      } else {
+        document.getElementById('status').innerText = 'Откройте пульт через кнопку в клавиатуре бота!';
+      }
     }
   </script>
 </body>
