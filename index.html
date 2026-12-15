@@ -4,7 +4,6 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=no">
   <title>ESP32-S3 Пульт</title>
-  <!-- Подключаем SDK Telegram Mini Apps -->
   <script src="https://telegram.org"></script>
   <link rel="stylesheet" href="style.css">
 </head>
@@ -47,13 +46,14 @@
   </div>
 
   <script>
-    const tg = window.Telegram.WebApp;
-    tg.ready();
-    tg.expand(); // Раскрываем мини-приложение на весь экран
+    const tg = window.Telegram && window.Telegram.WebApp ? window.Telegram.WebApp : null;
+    if (tg) {
+      tg.ready();
+      tg.expand();
+    }
 
     let sendTimer = null;
 
-    // Проверяем, сохранены ли токен и ID при загрузке
     window.onload = () => {
       const token = localStorage.getItem('tg_bot_token');
       const chatId = localStorage.getItem('tg_chat_id');
@@ -90,12 +90,13 @@
 
     function scheduleUpdate() {
       clearTimeout(sendTimer);
-      // Пауза 250 мс, чтобы не превысить лимит запросов Telegram при движении ползунка
       sendTimer = setTimeout(sendColor, 250);
     }
 
     function quickSet(hex, bright) {
-      if (tg.HapticFeedback) tg.HapticFeedback.impactOccurred('light'); // Лёгкая вибрация на телефоне
+      if (tg && tg.HapticFeedback) {
+        tg.HapticFeedback.impactOccurred('light');
+      }
       if (hex !== '#000000') {
         document.getElementById('colorPicker').value = hex;
       }
@@ -125,7 +126,7 @@
         body: JSON.stringify({
           chat_id: chatId,
           text: cmd,
-          disable_notification: true // Отправляем без звука уведомления
+          disable_notification: true
         })
       })
       .then(res => res.json())
