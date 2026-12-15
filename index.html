@@ -13,7 +13,16 @@
 <body>
   <div class="card">
     <h1>ESP32-S3 RGB</h1>
-    <p class="subtitle">Живой пульт (MQTT в реальном времени)</p>
+    <p class="subtitle">Удалённый пульт с телеметрией</p>
+
+    <!-- Карточка статуса платы -->
+    <div class="board-status" id="boardBox">
+      <div class="status-row">
+        <span id="boardOnline">⚪ Проверка платы...</span>
+        <span id="ledPreview" class="led-dot" title="Текущий цвет на плате"></span>
+      </div>
+      <div class="telemetry" id="telemetryText">IP: — | Wi-Fi: — | Работает: —</div>
+    </div>
 
     <div class="control-group">
       <label for="colorPicker">Цвет</label>
@@ -42,8 +51,8 @@
       tg.expand();
     }
 
-    // Придумайте свою уникальную строку и впишите такую же в main.cpp!
-    const MQTT_TOPIC = 'esp32/vad56_home_9070/rgb';
+    const TOPIC_CMD = 'esp32/vad56_home_9070/rgb';
+    const TOPIC_STATUS = 'esp32/vad56_home_9070/status';
     const BROKER_URL = 'wss://broker.emqx' + '.io:8084/mqtt';
 
     const client = mqtt.connect(BROKER_URL, {
@@ -51,12 +60,52 @@
     });
 
     client.on('connect', () => {
-      document.getElementById('status').innerText = '🟢 Подключено! Можно управлять';
+      document.getElementById('status').innerText = 'Брокер подключён';
+      client.subscribe(TOPIC_STATUS);
+    });
+
+    client.on('message', (topic, message) => {
+      if (topic === TOPIC_STATUS) {
+        try {
+          const data = JSON.parse(message.toString());
+          updateBoardUI(data);
+        } catch (e) {}
+      }
     });
 
     client.on('error', () => {
       document.getElementById('status').innerText = '🔴 Ошибка подключения к MQTT';
     });
+
+    function formatUptime(sec) {
+      if (sec < 60) return sec + ' сек';
+      const min = Math.floor(sec / 60);
+      if (min < 60) return min + ' мин';
+      const hrs = Math.floor(min / 60);
+      return hrs + ' ч ' + (min % 60) + ' мин';
+    }
+
+    function updateBoardUI(data) {
+      const onlineEl = document.getElementById('boardOnline');
+      const teleEl = document.getElementById('telemetryText');
+      const dotEl = document.getElementById('ledPreview');
+
+      if (!data.online) {
+        onlineEl.innerText = '🔴 Плата офлайн (нет связи)';
+        teleEl.innerText = 'Проверьте питание или домашний Wi-Fi';
+        dotEl.style.backgroundColor = '#333';
+        dotEl.style.boxShadow = 'none';
+        return;
+      }
+
+      onlineEl.innerText = '🟢 Плата онлайн';
+      teleEl.innerText = `IP: ${data.ip} | Сигнал: ${data.rssi} дБм | ${formatUptime(data.uptime)}`;
+
+      // Показываем реальный цвет, который сейчас горит на светодиоде платы
+      const rgbStr = `rgb(${data.r}, ${data.g}, ${data.b})`;
+      dotEl.style.backgroundColor = (data.r === 0 && data.g === 0 && data.b === 0) ? '#222' : rgbStr;
+      dotEl.style.boxShadow = (data.r === 0 && data.g === 0 && data.b === 0) ? 'none' : `0 0 10px ${rgbStr}`;
+    }
 
     let sendTimer = null;
 
@@ -66,7 +115,7 @@
 
     function scheduleUpdate() {
       clearTimeout(sendTimer);
-      sendTimer = setTimeout(sendColor, 80); // Плавная отправка раз в 80 мс
+      sendTimer = setTimeout(sendColor, 80);
     }
 
     function quickSet(hex, bright) {
@@ -91,9 +140,8 @@
       const g = Math.round(parseInt(hex.substr(3, 2), 16) * bright);
       const b = Math.round(parseInt(hex.substr(5, 2), 16) * bright);
 
-      const cmd = `rgb:${r},${g},${b}`;
-      client.publish(MQTT_TOPIC, cmd);
-      document.getElementById('status').innerText = `RGB(${r}, ${g}, ${b})`;
+      client.publish(TOPIC_CMD, `rgb:${r},${g},${b}`);
+      document.getElementById('status').innerText = `Отправлено: RGB(${r}, ${g}, ${b})`;
     }
   </script>
 </body>
